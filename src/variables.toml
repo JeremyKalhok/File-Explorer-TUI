@@ -1,0 +1,9 @@
+[variables]
+text_editor = "nvim"
+show_hidden = false
+
+[keybinds]
+select = "l"
+move_parent = "h"
+up = "k"
+down = "j"
