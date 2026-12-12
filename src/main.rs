@@ -1,15 +1,15 @@
-use color_eyre::eyre::{Result};
+use color_eyre::eyre::Result;
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event},
     layout::{Constraint, Layout},
     style::Modifier,
-    text::{Line},
-    widgets::{List, ListState, Block, Borders, Padding},
+    text::Line,
+    widgets::{Block, Borders, List, ListState, Padding},
 };
 use serde::{Deserialize, Serialize};
-use std::{env, fs};
 use std::path::PathBuf;
+use std::{env, fs};
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Config {
@@ -40,11 +40,10 @@ struct Pwd {
 fn main() -> Result<()> {
     color_eyre::install()?;
 
-    // let path = env::current_dir()?.into_os_string().to_string_lossy().into_owned();
-    let path = env::current_dir()?;
+    let config_dir = env::current_dir()?;
 
     let mut pwd = Pwd {
-        path,
+        path: config_dir.clone(),
         contents: Vec::new(),
     };
 
@@ -62,7 +61,7 @@ fn main() -> Result<()> {
     ratatui::restore(); // return terminal to normal
 
     // save variables to config file on program end
-    fs::write("variables.toml", toml::to_string(&config)?)?;
+    fs::write(config_dir.join("variables.toml"), toml::to_string(&config)?)?;
 
     result
 }
@@ -80,7 +79,12 @@ fn ls(pwd: &mut Pwd) -> Result<()> {
     Ok(())
 }
 
-fn run(mut terminal: DefaultTerminal, config: &mut Config, pwd: &mut Pwd, mut list_state: ListState) -> Result<()> {
+fn run(
+    mut terminal: DefaultTerminal,
+    config: &mut Config,
+    pwd: &mut Pwd,
+    mut list_state: ListState,
+) -> Result<()> {
     loop {
         terminal.draw(|frame| render(frame, config, pwd, &mut list_state))?;
         if let Event::Key(key) = event::read()? {
@@ -106,10 +110,10 @@ fn run(mut terminal: DefaultTerminal, config: &mut Config, pwd: &mut Pwd, mut li
                     }
                 }
                 event::KeyCode::Char('l') => {
-                    if let Some(i) = list_state.selected() {
-                        if let Some(file) = pwd.contents.get(i) {
-                            todo!("{}", file);
-                        }
+                    if let Some(i) = list_state.selected()
+                        && let Some(file) = pwd.contents.get(i)
+                    {
+                        todo!("{}", file);
                     }
                 }
                 _ => {}
@@ -133,17 +137,17 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
     let title = Line::from(cloned_path.to_string_lossy());
     frame.render_widget(title.centered(), top);
 
-    let files: Vec<&String> = pwd.contents.iter().filter(|file| {
-        if file.starts_with(".") {
-            if config.variables.show_hidden {
-                true
+    let files: Vec<&String> = pwd
+        .contents
+        .iter()
+        .filter(|file| {
+            if file.starts_with(".") {
+                config.variables.show_hidden
             } else {
-                false
+                true
             }
-        } else {
-            true
-        }
-    }).collect();
+        })
+        .collect();
 
     // only include hidden files if toggle set to true
     // if config.variables.show_hidden {
@@ -151,7 +155,14 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
     // }
     // files.extend(pwd.contents.iter());
 
-    let list = List::new(files.iter().map(|file| file.as_str())).highlight_style(Modifier::REVERSED).highlight_symbol("> ").block(Block::default().borders(Borders::ALL).padding(Padding::symmetric(2, 1)));
+    let list = List::new(files.iter().map(|file| file.as_str()))
+        .highlight_style(Modifier::REVERSED)
+        .highlight_symbol("> ")
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .padding(Padding::symmetric(2, 1)),
+        );
     frame.render_stateful_widget(list, content, list_state);
 }
 
