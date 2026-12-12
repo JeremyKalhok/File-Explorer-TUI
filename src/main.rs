@@ -1,13 +1,15 @@
-use color_eyre::eyre::{Result, bail};
+use color_eyre::eyre::{Result};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event},
-    prelude::{Line, Text},
-    widgets::{Paragraph, Widget},
+    layout::{Constraint, Layout},
+    style::Modifier,
+    text::{Line},
+    widgets::{List, ListState, Block, Borders, Padding},
 };
 use serde::{Deserialize, Serialize};
 use std::{env, fs};
-use toml;
+use std::path::PathBuf;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Config {
@@ -31,24 +33,18 @@ struct Keybinds {
 
 #[derive(Debug)]
 struct Pwd {
-    path: String,
-    hidden_contents: Vec<String>,
+    path: PathBuf,
     contents: Vec<String>,
 }
 
 fn main() -> Result<()> {
     color_eyre::install()?;
 
-    let args: Vec<String> = env::args().collect();
-    let path = match args.as_slice() {
-        [_] => String::from("."),                       // no args
-        [_, p] => p.clone(),                            // 1 arg
-        _ => bail!("Too many arguments, enter 0 or 1"), // else
-    };
+    // let path = env::current_dir()?.into_os_string().to_string_lossy().into_owned();
+    let path = env::current_dir()?;
 
     let mut pwd = Pwd {
         path,
-        hidden_contents: Vec::new(),
         contents: Vec::new(),
     };
 
@@ -58,8 +54,11 @@ fn main() -> Result<()> {
 
     ls(&mut pwd)?;
 
-    let terminal = ratatui::init(); // initialize terminal
-    let result = run(terminal, &mut config, &pwd);
+    // initialize ratatui display list for ls contents
+    let list_state = ListState::default().with_selected(Some(0));
+
+    let terminal = ratatui::init();
+    let result = run(terminal, &mut config, &mut pwd, list_state);
     ratatui::restore(); // return terminal to normal
 
     // save variables to config file on program end
@@ -72,32 +71,45 @@ fn ls(pwd: &mut Pwd) -> Result<()> {
     for entry in fs::read_dir(&pwd.path)? {
         let entry_name = entry?.file_name();
 
-        //
         if let Some(file_name) = entry_name.to_str() {
-            if file_name.starts_with('.') {
-                pwd.hidden_contents.push(String::from(file_name))
-            } else {
-                pwd.contents.push(String::from(file_name))
-            }
+            pwd.contents.push(String::from(file_name))
         }
     }
-    pwd.hidden_contents.sort();
     pwd.contents.sort();
     Ok(())
 }
 
-fn run(mut terminal: DefaultTerminal, config: &mut Config, pwd: &Pwd) -> Result<()> {
+fn run(mut terminal: DefaultTerminal, config: &mut Config, pwd: &mut Pwd, mut list_state: ListState) -> Result<()> {
     loop {
-        terminal.draw(|frame| render(frame, config, pwd))?;
+        terminal.draw(|frame| render(frame, config, pwd, &mut list_state))?;
         if let Event::Key(key) = event::read()? {
             match key.code {
                 event::KeyCode::Char('q') => {
-                    // press 'q' to break loop and exit program
+                    // cd and quit
+                    env::set_current_dir(&pwd.path)?;
+                    break;
+                }
+                event::KeyCode::Char('Q') => {
                     break;
                 }
                 event::KeyCode::Char('a') => {
                     // press 'a' to toggle hidden file/directory visibility
                     toggle_hidden(&mut config.variables.show_hidden);
+                }
+                event::KeyCode::Char('k') => list_state.select_previous(),
+                event::KeyCode::Char('j') => list_state.select_next(),
+                event::KeyCode::Char('h') => {
+                    if let Some(parent) = pwd.path.parent() {
+                        pwd.path = parent.to_path_buf();
+                        ls(pwd)?;
+                    }
+                }
+                event::KeyCode::Char('l') => {
+                    if let Some(i) = list_state.selected() {
+                        if let Some(file) = pwd.contents.get(i) {
+                            todo!("{}", file);
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -106,22 +118,40 @@ fn run(mut terminal: DefaultTerminal, config: &mut Config, pwd: &Pwd) -> Result<
     Ok(())
 }
 
-fn render(frame: &mut Frame, config: &Config, pwd: &Pwd) {
-    let mut lines: Vec<Line> = Vec::new();
+fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListState) {
+    let constraints = [
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Fill(1),
+    ];
+
+    let layout = Layout::vertical(constraints).spacing(1);
+    let [top, content, bottom] = frame.area().layout(&layout);
+
+    let cloned_path = pwd.path.clone().into_os_string();
+    let title = Line::from(cloned_path.to_string_lossy());
+    frame.render_widget(title.centered(), top);
+
+    let files: Vec<&String> = pwd.contents.iter().filter(|file| {
+        if file.starts_with(".") {
+            if config.variables.show_hidden {
+                true
+            } else {
+                false
+            }
+        } else {
+            true
+        }
+    }).collect();
 
     // only include hidden files if toggle set to true
-    if config.variables.show_hidden {
-        lines.extend(
-            pwd.hidden_contents
-                .iter()
-                .map(|file| Line::from(file.as_str())),
-        );
-    }
+    // if config.variables.show_hidden {
+    //     files.extend(pwd.hidden_contents.iter())
+    // }
+    // files.extend(pwd.contents.iter());
 
-    // create a new output line for each file name
-    lines.extend(pwd.contents.iter().map(|file| Line::from(file.as_str())));
-
-    Paragraph::new(Text::from(lines)).render(frame.area(), frame.buffer_mut());
+    let list = List::new(files.iter().map(|file| file.as_str())).highlight_style(Modifier::REVERSED).highlight_symbol("> ").block(Block::default().borders(Borders::ALL).padding(Padding::symmetric(2, 1)));
+    frame.render_stateful_widget(list, content, list_state);
 }
 
 fn toggle_hidden(show_hidden: &mut bool) {
