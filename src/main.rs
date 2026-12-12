@@ -68,6 +68,7 @@ fn main() -> Result<()> {
 }
 
 fn ls(pwd: &mut Pwd) -> Result<()> {
+    pwd.contents.clear();
     for entry in fs::read_dir(&pwd.path)? {
         let entry_name = entry?.file_name();
 
