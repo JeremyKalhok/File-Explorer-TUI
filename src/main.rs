@@ -127,6 +127,7 @@ fn run(
                     if let Some(parent) = pwd.path.parent() {
                         pwd.path = parent.to_path_buf();
                         ls(pwd)?;
+                        list_state.select_first();
                     }
                 }
                 event::KeyCode::Char('l') => {
@@ -148,6 +149,7 @@ fn run(
                         if let Some(file_name) = file {
                             handle_select(&file_name, pwd);
                             ls(pwd)?;
+                            list_state.select_first();
                         }
                     }
                 }
