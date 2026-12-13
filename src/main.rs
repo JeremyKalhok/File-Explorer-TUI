@@ -2,12 +2,13 @@ use color_eyre::eyre::Result;
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event},
-    layout::{Constraint, Layout},
+    layout::{Constraint, Flex, Layout},
     style::Modifier,
-    text::Line,
-    widgets::{Block, Borders, List, ListState, Padding},
+    text::{Line, Span},
+    widgets::{Block, List, ListState, Padding},
 };
 use serde::{Deserialize, Serialize};
+use std::cmp::min;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::{env, fs};
@@ -156,7 +157,11 @@ fn run(
                         // can use copied because .get() returns a pointer
                         // must use clone after to return an owned value
                         // to the file variable
-                        let file = pwd.visible_files(config.variables.show_hidden).get(i).copied().cloned();
+                        let file = pwd
+                            .visible_files(config.variables.show_hidden)
+                            .get(i)
+                            .copied()
+                            .cloned();
 
                         if let Some(mut file_name) = file {
                             handle_select(&mut file_name, pwd, &mut list_state)?;
@@ -172,28 +177,39 @@ fn run(
 }
 
 fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListState) {
-    let constraints = [
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Fill(1),
-    ];
+    let constraints = [Constraint::Length(1), Constraint::Fill(1)];
 
-    let layout = Layout::vertical(constraints).spacing(1);
-    let [top, content, bottom] = frame.area().layout(&layout);
+    let layout = Layout::vertical(constraints);
+    let [top, content] = frame.area().layout(&layout);
+
+    let [title_area] = top.layout(&Layout::vertical([Constraint::Length(1)]).flex(Flex::Center));
 
     let title = Line::from(pwd.path.to_string_lossy());
-    frame.render_widget(title.centered(), top);
+    frame.render_widget(title.centered(), title_area);
 
     let files = pwd.visible_files(config.variables.show_hidden);
 
-    let list = List::new(files.iter().map(|file| file.as_str()))
-        .highlight_style(Modifier::REVERSED)
+    // use this instead of list_state.selected() because
+    // rendering the highlight on select manually using Span
+    // instead of letting list_state handle it. Now you can
+    // scroll too far and select beyond the last element,
+    // so need to cap the max scroll value as the min of
+    // the current scroll, or the last index minus 1
+    let selected = list_state
+        .selected()
+        .map(|i| min(i, files.len().saturating_sub(1)));
+
+    let items = files.iter().enumerate().map(|(i, file)| {
+        if Some(i) == selected {
+            Line::from(Span::styled(file.as_str(), Modifier::REVERSED))
+        } else {
+            Line::from(file.as_str())
+        }
+    });
+
+    let list = List::new(items)
         .highlight_symbol("> ")
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .padding(Padding::symmetric(2, 1)),
-        );
+        .block(Block::default().padding(Padding::symmetric(10, 1)));
     frame.render_stateful_widget(list, content, list_state);
 }
 
