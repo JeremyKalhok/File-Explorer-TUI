@@ -69,13 +69,21 @@ fn main() -> Result<()> {
 fn ls(pwd: &mut Pwd) -> Result<()> {
     pwd.contents.clear();
     for entry in fs::read_dir(&pwd.path)? {
-        let entry_name = entry?.file_name();
+        let entry = entry?;
+        let entry_name = entry.file_name();
 
         if let Some(file_name) = entry_name.to_str() {
-            pwd.contents.push(String::from(file_name))
+            let mut file_name_str = String::from(file_name);
+            if entry.path().is_dir() {
+                file_name_str += "/";
+            }
+            pwd.contents.push(file_name_str);
         }
     }
-    pwd.contents.sort();
+    // sort directories to the top of the list
+    pwd.contents.sort_by(|a, b| {
+        (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str()))
+    });
     Ok(())
 }
 
