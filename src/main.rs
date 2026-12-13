@@ -26,10 +26,11 @@ struct Variables {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Keybinds {
-    select: String,
-    move_parent: String,
-    up: String,
-    down: String,
+    hidden: char,
+    select: char,
+    move_parent: char,
+    up: char,
+    down: char,
 }
 
 #[derive(Debug)]
@@ -116,20 +117,33 @@ fn run(
                 event::KeyCode::Char('Q') => {
                     break;
                 }
-                event::KeyCode::Char('a') => {
+                code if code == event::KeyCode::Char(config.keybinds.hidden) => {
                     // press 'a' to toggle hidden file/directory visibility
                     toggle_hidden(&mut config.variables.show_hidden);
                 }
-                event::KeyCode::Char('k') => list_state.select_previous(),
-                event::KeyCode::Char('j') => list_state.select_next(),
-                event::KeyCode::Char('h') => {
+                code if code == event::KeyCode::Up
+                    || code == event::KeyCode::Char(config.keybinds.up) =>
+                {
+                    list_state.select_previous()
+                }
+                code if code == event::KeyCode::Down
+                    || code == event::KeyCode::Char(config.keybinds.down) =>
+                {
+                    list_state.select_next()
+                }
+                code if code == event::KeyCode::Left
+                    || code == event::KeyCode::Char(config.keybinds.move_parent) =>
+                {
                     if let Some(parent) = pwd.path.parent() {
                         pwd.path = parent.to_path_buf();
                         ls(pwd)?;
                         list_state.select_first();
                     }
                 }
-                event::KeyCode::Char('l') => {
+                code if code == event::KeyCode::Right
+                    || code == event::KeyCode::Enter
+                    || code == event::KeyCode::Char(config.keybinds.select) =>
+                {
                     if let Some(i) = list_state.selected() {
                         let file = if config.variables.show_hidden && i < pwd.hidden_contents.len()
                         {

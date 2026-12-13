@@ -3,6 +3,7 @@ text_editor = "nvim"
 show_hidden = false
 
 [keybinds]
+hidden = "a"
 select = "l"
 move_parent = "h"
 up = "k"
