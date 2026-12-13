@@ -9,6 +9,7 @@ use ratatui::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::{env, fs};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -84,18 +85,16 @@ fn ls(pwd: &mut Pwd) -> Result<()> {
             // separate hidden and normal files/dirs in different lists
             if file_name_str.starts_with(".") {
                 pwd.hidden_contents.push(file_name_str);
-            } else {        
+            } else {
                 pwd.contents.push(file_name_str);
             }
         }
     }
     // sort directories to the tops of each list
-    pwd.hidden_contents.sort_by(|a, b| {
-        (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str()))
-    });
-    pwd.contents.sort_by(|a, b| {
-        (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str()))
-    });
+    pwd.hidden_contents
+        .sort_by(|a, b| (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str())));
+    pwd.contents
+        .sort_by(|a, b| (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str())));
     Ok(())
 }
 
@@ -132,7 +131,8 @@ fn run(
                 }
                 event::KeyCode::Char('l') => {
                     if let Some(i) = list_state.selected() {
-                        let file = if config.variables.show_hidden && i < pwd.hidden_contents.len() {
+                        let file = if config.variables.show_hidden && i < pwd.hidden_contents.len()
+                        {
                             pwd.hidden_contents.get(i).cloned()
                         } else {
                             // adjust index depending on whether hidden
@@ -146,10 +146,9 @@ fn run(
                             pwd.contents.get(i).cloned()
                         };
 
-                        if let Some(file_name) = file {
-                            handle_select(&file_name, pwd);
+                        if let Some(mut file_name) = file {
+                            handle_select(&mut file_name, pwd, &mut list_state)?;
                             ls(pwd)?;
-                            list_state.select_first();
                         }
                     }
                 }
@@ -170,8 +169,7 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
     let layout = Layout::vertical(constraints).spacing(1);
     let [top, content, bottom] = frame.area().layout(&layout);
 
-    let cloned_path = pwd.path.clone().into_os_string();
-    let title = Line::from(cloned_path.to_string_lossy());
+    let title = Line::from(pwd.path.to_string_lossy());
     frame.render_widget(title.centered(), top);
 
     let mut files = Vec::new();
@@ -196,8 +194,17 @@ fn toggle_hidden(show_hidden: &mut bool) {
     *show_hidden = !*show_hidden;
 }
 
-fn handle_select(file: &String, pwd: &mut Pwd) {
+fn handle_select(file: &mut String, pwd: &mut Pwd, list_state: &mut ListState) -> Result<()> {
     if file.contains("/") {
+        file.pop(); // remove trailing slash before displaying path
         pwd.path = pwd.path.join(file);
+        list_state.select_first();
+    } else {
+        Command::new("xdg-open")
+            .arg(pwd.path.join(file))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
     }
+    Ok(())
 }
