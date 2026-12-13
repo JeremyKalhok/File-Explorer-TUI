@@ -130,10 +130,25 @@ fn run(
                     }
                 }
                 event::KeyCode::Char('l') => {
-                    if let Some(i) = list_state.selected()
-                        && let Some(file) = pwd.contents.get(i)
-                    {
-                        todo!("{}", file);
+                    if let Some(i) = list_state.selected() {
+                        let file = if config.variables.show_hidden && i < pwd.hidden_contents.len() {
+                            pwd.hidden_contents.get(i).cloned()
+                        } else {
+                            // adjust index depending on whether hidden
+                            // files are being shown
+                            let i = if config.variables.show_hidden {
+                                i - pwd.hidden_contents.len()
+                            } else {
+                                i
+                            };
+
+                            pwd.contents.get(i).cloned()
+                        };
+
+                        if let Some(file_name) = file {
+                            handle_select(&file_name, pwd);
+                            ls(pwd)?;
+                        }
                     }
                 }
                 _ => {}
@@ -177,4 +192,10 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
 
 fn toggle_hidden(show_hidden: &mut bool) {
     *show_hidden = !*show_hidden;
+}
+
+fn handle_select(file: &String, pwd: &mut Pwd) {
+    if file.contains("/") {
+        pwd.path = pwd.path.join(file);
+    }
 }
