@@ -34,6 +34,7 @@ struct Keybinds {
 #[derive(Debug)]
 struct Pwd {
     path: PathBuf,
+    hidden_contents: Vec<String>,
     contents: Vec<String>,
 }
 
@@ -44,6 +45,7 @@ fn main() -> Result<()> {
 
     let mut pwd = Pwd {
         path: config_dir.clone(),
+        hidden_contents: Vec::new(),
         contents: Vec::new(),
     };
 
@@ -67,6 +69,8 @@ fn main() -> Result<()> {
 }
 
 fn ls(pwd: &mut Pwd) -> Result<()> {
+    // don't carry over files when switching directories
+    pwd.hidden_contents.clear();
     pwd.contents.clear();
     for entry in fs::read_dir(&pwd.path)? {
         let entry = entry?;
@@ -77,10 +81,18 @@ fn ls(pwd: &mut Pwd) -> Result<()> {
             if entry.path().is_dir() {
                 file_name_str += "/";
             }
-            pwd.contents.push(file_name_str);
+            // separate hidden and normal files/dirs in different lists
+            if file_name_str.starts_with(".") {
+                pwd.hidden_contents.push(file_name_str);
+            } else {        
+                pwd.contents.push(file_name_str);
+            }
         }
     }
-    // sort directories to the top of the list
+    // sort directories to the tops of each list
+    pwd.hidden_contents.sort_by(|a, b| {
+        (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str()))
+    });
     pwd.contents.sort_by(|a, b| {
         (!a.contains("/"), a.as_str()).cmp(&(!b.contains("/"), b.as_str()))
     });
@@ -145,23 +157,12 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
     let title = Line::from(cloned_path.to_string_lossy());
     frame.render_widget(title.centered(), top);
 
-    let files: Vec<&String> = pwd
-        .contents
-        .iter()
-        .filter(|file| {
-            if file.starts_with(".") {
-                config.variables.show_hidden
-            } else {
-                true
-            }
-        })
-        .collect();
+    let mut files = Vec::new();
 
-    // only include hidden files if toggle set to true
-    // if config.variables.show_hidden {
-    //     files.extend(pwd.hidden_contents.iter())
-    // }
-    // files.extend(pwd.contents.iter());
+    if config.variables.show_hidden {
+        files.extend(pwd.hidden_contents.iter());
+    }
+    files.extend(pwd.contents.iter());
 
     let list = List::new(files.iter().map(|file| file.as_str()))
         .highlight_style(Modifier::REVERSED)
