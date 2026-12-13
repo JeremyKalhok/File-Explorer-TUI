@@ -40,6 +40,17 @@ struct Pwd {
     contents: Vec<String>,
 }
 
+impl Pwd {
+    fn visible_files(&self, show_hidden: bool) -> Vec<&String> {
+        let mut files = Vec::new();
+        if show_hidden {
+            files.extend(self.hidden_contents.iter());
+        }
+        files.extend(self.contents.iter());
+        files
+    }
+}
+
 fn main() -> Result<()> {
     color_eyre::install()?;
 
@@ -110,11 +121,8 @@ fn run(
         if let Event::Key(key) = event::read()? {
             match key.code {
                 event::KeyCode::Char('q') => {
-                    // cd and quit
-                    env::set_current_dir(&pwd.path)?;
-                    break;
-                }
-                event::KeyCode::Char('Q') => {
+                    // // cd and quit
+                    // env::set_current_dir(&pwd.path)?;
                     break;
                 }
                 code if code == event::KeyCode::Char(config.keybinds.hidden) => {
@@ -145,20 +153,10 @@ fn run(
                     || code == event::KeyCode::Char(config.keybinds.select) =>
                 {
                     if let Some(i) = list_state.selected() {
-                        let file = if config.variables.show_hidden && i < pwd.hidden_contents.len()
-                        {
-                            pwd.hidden_contents.get(i).cloned()
-                        } else {
-                            // adjust index depending on whether hidden
-                            // files are being shown
-                            let i = if config.variables.show_hidden {
-                                i - pwd.hidden_contents.len()
-                            } else {
-                                i
-                            };
-
-                            pwd.contents.get(i).cloned()
-                        };
+                        // can use copied because .get() returns a pointer
+                        // must use clone after to return an owned value
+                        // to the file variable
+                        let file = pwd.visible_files(config.variables.show_hidden).get(i).copied().cloned();
 
                         if let Some(mut file_name) = file {
                             handle_select(&mut file_name, pwd, &mut list_state)?;
@@ -186,12 +184,7 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
     let title = Line::from(pwd.path.to_string_lossy());
     frame.render_widget(title.centered(), top);
 
-    let mut files = Vec::new();
-
-    if config.variables.show_hidden {
-        files.extend(pwd.hidden_contents.iter());
-    }
-    files.extend(pwd.contents.iter());
+    let files = pwd.visible_files(config.variables.show_hidden);
 
     let list = List::new(files.iter().map(|file| file.as_str()))
         .highlight_style(Modifier::REVERSED)
