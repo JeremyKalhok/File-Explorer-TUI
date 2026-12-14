@@ -129,6 +129,14 @@ fn run(
                 code if code == event::KeyCode::Char(config.keybinds.hidden) => {
                     // press 'a' to toggle hidden file/directory visibility
                     toggle_hidden(&mut config.variables.show_hidden);
+                    if let Some(index) = list_state.selected() {
+                        let hidden_len = pwd.hidden_contents.len();
+                        if config.variables.show_hidden {
+                            list_state.select(Some(index + hidden_len));
+                        } else {
+                            list_state.select(Some(index.saturating_sub(hidden_len)));
+                        }
+                    }
                 }
                 code if code == event::KeyCode::Up
                     || code == event::KeyCode::Char(config.keybinds.up) =>
