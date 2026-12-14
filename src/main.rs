@@ -32,6 +32,8 @@ struct Keybinds {
     move_parent: char,
     up: char,
     down: char,
+    top: char,
+    bottom: char,
 }
 
 #[derive(Debug)]
@@ -177,6 +179,8 @@ fn run(
                         }
                     }
                 }
+                event::KeyCode::Char('g') => list_state.select_first(),
+                event::KeyCode::Char('G') => list_state.select_last(),
                 _ => {}
             }
         }
