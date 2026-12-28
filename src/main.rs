@@ -4,8 +4,8 @@ use ratatui::{
     crossterm::event::{self, Event},
     layout::{Constraint, Flex, Layout},
     style::Modifier,
-    text::{Line, Span},
-    widgets::{Block, List, ListState, Padding},
+    text::{Line, Span, Text},
+    widgets::{Block, Clear, List, ListState, Padding, Paragraph},
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::min;
@@ -34,6 +34,7 @@ struct Keybinds {
     down: char,
     top: char,
     bottom: char,
+    list_binds: char,
 }
 
 #[derive(Debug)]
@@ -119,8 +120,10 @@ fn run(
     pwd: &mut Pwd,
     mut list_state: ListState,
 ) -> Result<()> {
+    let mut show_popup = false;
+
     loop {
-        terminal.draw(|frame| render(frame, config, pwd, &mut list_state))?;
+        terminal.draw(|frame| render(frame, config, pwd, &mut list_state, show_popup))?;
         if let Event::Key(key) = event::read()? {
             match key.code {
                 event::KeyCode::Char('q') => {
@@ -130,7 +133,8 @@ fn run(
                 }
                 code if code == event::KeyCode::Char(config.keybinds.hidden) => {
                     // press 'a' to toggle hidden file/directory visibility
-                    toggle_hidden(&mut config.variables.show_hidden);
+                    config.variables.show_hidden = !config.variables.show_hidden;
+
                     if let Some(index) = list_state.selected() {
                         let hidden_len = pwd.hidden_contents.len();
                         if config.variables.show_hidden {
@@ -179,20 +183,38 @@ fn run(
                         }
                     }
                 }
-                event::KeyCode::Char('g') => list_state.select_first(),
-                event::KeyCode::Char('G') => list_state.select_last(),
-                _ => {}
+                code if code == event::KeyCode::Char(config.keybinds.top) => {
+                    list_state.select_first()
+                }
+                code if code == event::KeyCode::Char(config.keybinds.bottom) => {
+                    list_state.select_last()
+                }
+                code if code == event::KeyCode::Char(config.keybinds.list_binds) => {
+                    show_popup = !show_popup
+                }
+                _ => show_popup = false,
             }
         }
     }
     Ok(())
 }
 
-fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListState) {
-    let constraints = [Constraint::Length(1), Constraint::Fill(1)];
+fn render(
+    frame: &mut Frame,
+    config: &Config,
+    pwd: &Pwd,
+    list_state: &mut ListState,
+    show_popup: bool,
+) {
+    let constraints = [
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ];
 
     let layout = Layout::vertical(constraints);
-    let [top, content] = frame.area().layout(&layout);
+    let [top, content, bottom, _] = frame.area().layout(&layout);
 
     let [title_area] = top.layout(&Layout::vertical([Constraint::Length(1)]).flex(Flex::Center));
 
@@ -201,10 +223,10 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
 
     let files = pwd.visible_files(config.variables.show_hidden);
 
-    // use this instead of list_state.selected() because
-    // rendering the highlight on select manually using Span
-    // instead of letting list_state handle it. Now you can
-    // scroll too far and select beyond the last element,
+    // use this instead of list_state.selected() to
+    // render the highlight on select manually using Span
+    // instead of letting list_state handle it. Now it is
+    // possible to scroll too far and select beyond the last element,
     // so need to cap the max scroll value as the min of
     // the current scroll, or the last index minus 1
     let selected = list_state
@@ -219,14 +241,50 @@ fn render(frame: &mut Frame, config: &Config, pwd: &Pwd, list_state: &mut ListSt
         }
     });
 
+    let status = Line::from(vec![
+        Span::raw(format!("show_hidden: {}", config.variables.show_hidden)),
+        Span::raw("  |  "),
+        Span::raw("keybindings: '?'"),
+    ]);
+    frame.render_widget(status.centered(), bottom);
+
     let list = List::new(items)
         .highlight_symbol("> ")
         .block(Block::default().padding(Padding::symmetric(10, 1)));
     frame.render_stateful_widget(list, content, list_state);
-}
 
-fn toggle_hidden(show_hidden: &mut bool) {
-    *show_hidden = !*show_hidden;
+    if show_popup {
+        let binds = serde_json::to_value(&config.keybinds).unwrap_or_default();
+
+        let lines: Vec<Line> = binds
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(name, key)| {
+                let key = key.as_str().unwrap_or("?");
+                Line::from(format!("{name:<12} {key}"))
+            })
+            .collect();
+
+        let text = Text::from(lines);
+        let title = "Keybinds";
+
+        // +2 borders, +2 for one column of padding on each side
+        let width = text.width().max(title.len()) as u16 + 4;
+        // +2 for the top and bottom borders
+        let height = text.height() as u16 + 2;
+
+        let area = frame
+            .area()
+            .centered(Constraint::Length(width), Constraint::Length(height));
+
+        let block = Block::bordered()
+            .title(title)
+            .padding(Padding::horizontal(1));
+
+        frame.render_widget(Clear, area);
+        frame.render_widget(Paragraph::new(text).block(block), area);
+    }
 }
 
 fn handle_select(file: &mut String, pwd: &mut Pwd, list_state: &mut ListState) -> Result<()> {
