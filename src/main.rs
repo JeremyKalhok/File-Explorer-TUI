@@ -143,17 +143,7 @@ fn run(
     let mut show_popup = false;
 
     loop {
-        terminal.draw(|frame| {
-            render(
-                frame,
-                config,
-                pwd,
-                &mut list_state,
-                show_popup,
-                pwd.input_mode.as_ref(),
-                &pwd.input,
-            )
-        })?;
+        terminal.draw(|frame| render(frame, config, pwd, &mut list_state, show_popup))?;
         if let Event::Key(key) = event::read()? {
             if let Some(active) = pwd.input_mode.as_mut() {
                 // if the input buffer exists (not None)
@@ -163,10 +153,8 @@ fn run(
                     }
                     event::KeyCode::Enter => {
                         // if input buffer not None on submit
-                        if let Some(done) = pwd.input.get(active) {
-                            if active == "move to" {
+                        if let Some(done) = pwd.input.get(active) && active == "move to" {
                                 todo!();
-                            }
                         }
                     }
                     event::KeyCode::Backspace => {
@@ -281,8 +269,6 @@ fn render(
     pwd: &Pwd,
     list_state: &mut ListState,
     show_popup: bool,
-    input_mode: Option<&String>,
-    input: &HashMap<String, String>,
 ) {
     let constraints = [
         Constraint::Length(1),
@@ -336,8 +322,8 @@ fn render(
         .block(Block::default().padding(Padding::symmetric(10, 1)));
     frame.render_stateful_widget(list, content, list_state);
 
-    if let Some(mode) = input_mode {
-        if let Some(input_buffer) = input.get(mode) {
+    if let Some(mode) = &pwd.input_mode
+        && let Some(input_buffer) = pwd.input.get(mode) {
             let block = Block::bordered().title(mode.to_string());
             let inner = block.inner(input_area); // the one text row below the border
 
@@ -350,14 +336,12 @@ fn render(
             let text_width = Line::from(input_buffer.as_str()).width() as u16;
             let cursor_x = (inner.x + text_width).min(inner.right().saturating_sub(1));
             frame.set_cursor_position((cursor_x, inner.y));
-        }
     }
 
-    let status = Line::from(vec![
-        Span::raw(format!("show_hidden: {}", config.variables.show_hidden)),
-        Span::raw("  |  "),
-        Span::raw("keybindings: '?'"),
-    ]);
+    let status = Line::from(vec![Span::raw(format!(
+        "show_hidden: {} | keybindings: '?' | Clear Filter: Ctrl+L",
+        config.variables.show_hidden
+    ))]);
     frame.render_widget(status.centered(), bottom);
 
     if show_popup {
