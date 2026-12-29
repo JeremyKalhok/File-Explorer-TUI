@@ -3,13 +3,13 @@ use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event},
     layout::{Constraint, Flex, Layout},
-    style::Modifier,
+    style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Clear, List, ListState, Padding, Paragraph},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::cmp::min;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::{env, fs};
@@ -59,7 +59,11 @@ impl Pwd {
         files.extend(self.contents.iter());
 
         if let Some(filter_buffer) = self.input.get("filter by") {
-            files.iter().filter(|file| file.contains(filter_buffer)).copied().collect()
+            files
+                .iter()
+                .filter(|file| file.contains(filter_buffer))
+                .copied()
+                .collect()
         } else {
             files
         }
@@ -182,7 +186,9 @@ fn run(
             }
 
             match key.code {
-                event::KeyCode::Char('l') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
+                event::KeyCode::Char('l')
+                    if key.modifiers.contains(event::KeyModifiers::CONTROL) =>
+                {
                     if let Some(filter) = pwd.input.get_mut("filter by") {
                         filter.clear();
                     }
@@ -306,13 +312,24 @@ fn render(
         .selected()
         .map(|i| min(i, files.len().saturating_sub(1)));
 
-    let items = files.iter().enumerate().map(|(i, file)| {
-        if Some(i) == selected {
-            Line::from(Span::styled(file.as_str(), Modifier::REVERSED))
-        } else {
-            Line::from(file.as_str())
-        }
-    });
+    let items: Vec<Line> = if files.is_empty() {
+        vec![Line::from(Span::styled(
+            "No matches",
+            Style::new().fg(Color::Red),
+        ))]
+    } else {
+        files
+            .iter()
+            .enumerate()
+            .map(|(i, file)| {
+                if Some(i) == selected {
+                    Line::from(Span::styled(file.as_str(), Modifier::REVERSED))
+                } else {
+                    Line::from(file.as_str())
+                }
+            })
+            .collect()
+    };
 
     let list = List::new(items)
         .highlight_symbol("> ")
@@ -321,7 +338,6 @@ fn render(
 
     if let Some(mode) = input_mode {
         if let Some(input_buffer) = input.get(mode) {
-
             let block = Block::bordered().title(mode.to_string());
             let inner = block.inner(input_area); // the one text row below the border
 
@@ -334,7 +350,7 @@ fn render(
             let text_width = Line::from(input_buffer.as_str()).width() as u16;
             let cursor_x = (inner.x + text_width).min(inner.right().saturating_sub(1));
             frame.set_cursor_position((cursor_x, inner.y));
-        }       
+        }
     }
 
     let status = Line::from(vec![
