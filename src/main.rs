@@ -8,6 +8,7 @@ use ratatui::{
     widgets::{Block, Clear, List, ListState, Padding, Paragraph},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::cmp::min;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -35,6 +36,9 @@ struct Keybinds {
     top: char,
     bottom: char,
     list_binds: char,
+    move_file: char,
+    filter: char,
+    select_file: char,
 }
 
 #[derive(Debug)]
@@ -42,6 +46,8 @@ struct Pwd {
     path: PathBuf,
     hidden_contents: Vec<String>,
     contents: Vec<String>,
+    input_mode: Option<String>,
+    input: HashMap<String, String>,
 }
 
 impl Pwd {
@@ -51,7 +57,12 @@ impl Pwd {
             files.extend(self.hidden_contents.iter());
         }
         files.extend(self.contents.iter());
-        files
+
+        if let Some(filter_buffer) = self.input.get("filter by") {
+            files.iter().filter(|file| file.contains(filter_buffer)).copied().collect()
+        } else {
+            files
+        }
     }
 }
 
@@ -64,6 +75,11 @@ fn main() -> Result<()> {
         path: config_dir.clone(),
         hidden_contents: Vec::new(),
         contents: Vec::new(),
+        input_mode: None,
+        input: HashMap::from([
+            ("move to".to_string(), "".to_string()),
+            ("filter by".to_string(), "".to_string()),
+        ]),
     };
 
     // load config file on program load
@@ -123,8 +139,48 @@ fn run(
     let mut show_popup = false;
 
     loop {
-        terminal.draw(|frame| render(frame, config, pwd, &mut list_state, show_popup))?;
+        terminal.draw(|frame| {
+            render(
+                frame,
+                config,
+                pwd,
+                &mut list_state,
+                show_popup,
+                pwd.input_mode.as_ref(),
+                &pwd.input,
+            )
+        })?;
         if let Event::Key(key) = event::read()? {
+            if let Some(active) = pwd.input_mode.as_mut() {
+                // if the input buffer exists (not None)
+                match key.code {
+                    event::KeyCode::Esc => {
+                        pwd.input_mode = None;
+                    }
+                    event::KeyCode::Enter => {
+                        // if input buffer not None on submit
+                        if let Some(done) = pwd.input.get(active) {
+                            if active == "move to" {
+                                todo!();
+                            }
+                        }
+                    }
+                    event::KeyCode::Backspace => {
+                        if let Some(buffer) = pwd.input.get_mut(active) {
+                            buffer.pop();
+                        }
+                    }
+                    event::KeyCode::Char(c) => {
+                        if let Some(buffer) = pwd.input.get_mut(active) {
+                            buffer.push(c);
+                        }
+                    }
+                    _ => {}
+                }
+                continue; // all keys get added to buffer as long as one exists (e.g. avoid q
+                // closing the app while typing in buffer)
+            }
+
             match key.code {
                 event::KeyCode::Char('q') => {
                     // // cd and quit
@@ -192,6 +248,15 @@ fn run(
                 code if code == event::KeyCode::Char(config.keybinds.list_binds) => {
                     show_popup = !show_popup
                 }
+                code if code == event::KeyCode::Char(config.keybinds.move_file) => {
+                    pwd.input_mode = Some(String::from("move to"));
+                    if let Some(path) = pwd.input.get_mut("move to") {
+                        *path = pwd.path.to_string_lossy().to_string();
+                    }
+                }
+                code if code == event::KeyCode::Char(config.keybinds.filter) => {
+                    pwd.input_mode = Some(String::from("filter by"));
+                }
                 _ => show_popup = false,
             }
         }
@@ -205,16 +270,19 @@ fn render(
     pwd: &Pwd,
     list_state: &mut ListState,
     show_popup: bool,
+    input_mode: Option<&String>,
+    input: &HashMap<String, String>,
 ) {
     let constraints = [
         Constraint::Length(1),
         Constraint::Fill(1),
+        Constraint::Length(3),
         Constraint::Length(1),
         Constraint::Length(1),
     ];
 
     let layout = Layout::vertical(constraints);
-    let [top, content, bottom, _] = frame.area().layout(&layout);
+    let [top, content, input_area, bottom, _] = frame.area().layout(&layout);
 
     let [title_area] = top.layout(&Layout::vertical([Constraint::Length(1)]).flex(Flex::Center));
 
@@ -241,17 +309,35 @@ fn render(
         }
     });
 
+    let list = List::new(items)
+        .highlight_symbol("> ")
+        .block(Block::default().padding(Padding::symmetric(10, 1)));
+    frame.render_stateful_widget(list, content, list_state);
+
+    if let Some(mode) = input_mode {
+        if let Some(input_buffer) = input.get(mode) {
+
+            let block = Block::bordered().title(mode.to_string());
+            let inner = block.inner(input_area); // the one text row below the border
+
+            frame.render_widget(
+                Paragraph::new(input_buffer.as_str()).block(block),
+                input_area,
+            );
+
+            // put the terminal cursor after the typed text
+            let text_width = Line::from(input_buffer.as_str()).width() as u16;
+            let cursor_x = (inner.x + text_width).min(inner.right().saturating_sub(1));
+            frame.set_cursor_position((cursor_x, inner.y));
+        }       
+    }
+
     let status = Line::from(vec![
         Span::raw(format!("show_hidden: {}", config.variables.show_hidden)),
         Span::raw("  |  "),
         Span::raw("keybindings: '?'"),
     ]);
     frame.render_widget(status.centered(), bottom);
-
-    let list = List::new(items)
-        .highlight_symbol("> ")
-        .block(Block::default().padding(Padding::symmetric(10, 1)));
-    frame.render_stateful_widget(list, content, list_state);
 
     if show_popup {
         let binds = serde_json::to_value(&config.keybinds).unwrap_or_default();
