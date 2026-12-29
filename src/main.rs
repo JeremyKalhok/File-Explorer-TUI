@@ -182,6 +182,11 @@ fn run(
             }
 
             match key.code {
+                event::KeyCode::Char('l') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
+                    if let Some(filter) = pwd.input.get_mut("filter by") {
+                        filter.clear();
+                    }
+                }
                 event::KeyCode::Char('q') => {
                     // // cd and quit
                     // env::set_current_dir(&pwd.path)?;
