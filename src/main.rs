@@ -9,7 +9,6 @@ use ratatui::{
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::min;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::{env, fs};
@@ -41,13 +40,29 @@ struct Keybinds {
     select_file: char,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum InputMode {
+    Filter,
+    MoveTo,
+}
+
+impl InputMode {
+    fn title(&self) -> &'static str {
+        match self {
+            InputMode::Filter => "filter by",
+            InputMode::MoveTo => "move to",
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Pwd {
     path: PathBuf,
     hidden_contents: Vec<String>,
     contents: Vec<String>,
-    input_mode: Option<String>,
-    input: HashMap<String, String>,
+    input_mode: Option<InputMode>,
+    filter: String,
+    move_to: String,
 }
 
 impl Pwd {
@@ -58,14 +73,22 @@ impl Pwd {
         }
         files.extend(self.contents.iter());
 
-        if let Some(filter_buffer) = self.input.get("filter by") {
+        if self.filter.is_empty() {
             files
-                .iter()
-                .filter(|file| file.contains(filter_buffer))
-                .copied()
-                .collect()
         } else {
             files
+                .into_iter()
+                .filter(|file| file.contains(self.filter.as_str()))
+                .collect()
+        }
+    }
+
+    // return a pointer to the filter or move_to buffer depending on the input mode
+    fn active_buffer_mut(&mut self) -> Option<&mut String> {
+        match self.input_mode {
+            Some(InputMode::Filter) => Some(&mut self.filter),
+            Some(InputMode::MoveTo) => Some(&mut self.move_to),
+            None => None,
         }
     }
 }
@@ -80,10 +103,8 @@ fn main() -> Result<()> {
         hidden_contents: Vec::new(),
         contents: Vec::new(),
         input_mode: None,
-        input: HashMap::from([
-            ("move to".to_string(), "".to_string()),
-            ("filter by".to_string(), "".to_string()),
-        ]),
+        filter: String::new(),
+        move_to: String::new(),
     };
 
     // load config file on program load
@@ -145,25 +166,24 @@ fn run(
     loop {
         terminal.draw(|frame| render(frame, config, pwd, &mut list_state, show_popup))?;
         if let Event::Key(key) = event::read()? {
-            if let Some(active) = pwd.input_mode.as_mut() {
-                // if the input buffer exists (not None)
+            if pwd.input_mode.is_some() {
+                // an input box is open
                 match key.code {
                     event::KeyCode::Esc => {
                         pwd.input_mode = None;
                     }
                     event::KeyCode::Enter => {
-                        // if input buffer not None on submit
-                        if let Some(done) = pwd.input.get(active) && active == "move to" {
-                                todo!();
+                        if pwd.input_mode == Some(InputMode::MoveTo) {
+                            todo!();
                         }
                     }
                     event::KeyCode::Backspace => {
-                        if let Some(buffer) = pwd.input.get_mut(active) {
+                        if let Some(buffer) = pwd.active_buffer_mut() {
                             buffer.pop();
                         }
                     }
                     event::KeyCode::Char(c) => {
-                        if let Some(buffer) = pwd.input.get_mut(active) {
+                        if let Some(buffer) = pwd.active_buffer_mut() {
                             buffer.push(c);
                         }
                     }
@@ -177,9 +197,7 @@ fn run(
                 event::KeyCode::Char('l')
                     if key.modifiers.contains(event::KeyModifiers::CONTROL) =>
                 {
-                    if let Some(filter) = pwd.input.get_mut("filter by") {
-                        filter.clear();
-                    }
+                    pwd.filter.clear();
                 }
                 event::KeyCode::Char('q') => {
                     // // cd and quit
@@ -248,13 +266,12 @@ fn run(
                     show_popup = !show_popup
                 }
                 code if code == event::KeyCode::Char(config.keybinds.move_file) => {
-                    pwd.input_mode = Some(String::from("move to"));
-                    if let Some(path) = pwd.input.get_mut("move to") {
-                        *path = pwd.path.to_string_lossy().to_string();
-                    }
+                    pwd.input_mode = Some(InputMode::MoveTo);
+                    // start from the current directory every time it opens
+                    pwd.move_to = pwd.path.to_string_lossy().to_string();
                 }
                 code if code == event::KeyCode::Char(config.keybinds.filter) => {
-                    pwd.input_mode = Some(String::from("filter by"));
+                    pwd.input_mode = Some(InputMode::Filter);
                 }
                 _ => show_popup = false,
             }
@@ -322,24 +339,25 @@ fn render(
         .block(Block::default().padding(Padding::symmetric(10, 1)));
     frame.render_stateful_widget(list, content, list_state);
 
-    if let Some(mode) = &pwd.input_mode
-        && let Some(input_buffer) = pwd.input.get(mode) {
-            let block = Block::bordered().title(mode.to_string());
-            let inner = block.inner(input_area); // the one text row below the border
+    if let Some(mode) = pwd.input_mode {
+        let input_text = match mode {
+            InputMode::Filter => pwd.filter.as_str(),
+            InputMode::MoveTo => pwd.move_to.as_str(),
+        };
 
-            frame.render_widget(
-                Paragraph::new(input_buffer.as_str()).block(block),
-                input_area,
-            );
+        let block = Block::bordered().title(mode.title());
+        let inner = block.inner(input_area); // the one text row below the border
 
-            // put the terminal cursor after the typed text
-            let text_width = Line::from(input_buffer.as_str()).width() as u16;
-            let cursor_x = (inner.x + text_width).min(inner.right().saturating_sub(1));
-            frame.set_cursor_position((cursor_x, inner.y));
+        frame.render_widget(Paragraph::new(input_text).block(block), input_area);
+
+        // put the terminal cursor after the typed text
+        let text_width = Line::from(input_text).width() as u16;
+        let cursor_x = (inner.x + text_width).min(inner.right().saturating_sub(1));
+        frame.set_cursor_position((cursor_x, inner.y));
     }
 
     let status = Line::from(vec![Span::raw(format!(
-        "show_hidden: {} | keybindings: '?' | Clear Filter: Ctrl+L",
+        "Show Hidden: {} | Keybindings: '?' | Clear Filter: Ctrl+L",
         config.variables.show_hidden
     ))]);
     frame.render_widget(status.centered(), bottom);
