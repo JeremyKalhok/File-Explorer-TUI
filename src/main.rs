@@ -170,6 +170,11 @@ fn run(
                 // an input box is open
                 match key.code {
                     event::KeyCode::Esc => {
+                        // clear filter buffer and return file list to normal if no matches are
+                        // found
+                        if pwd.visible_files(config.variables.show_hidden).is_empty() {
+                            pwd.filter.clear();
+                        }
                         pwd.input_mode = None;
                     }
                     event::KeyCode::Enter => {
